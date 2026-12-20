@@ -74,6 +74,8 @@ main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}
 .save .vh:focus-visible+.fb{outline:3px solid var(--ink)}
 .save p{margin:8px 0 0;font-size:14px}
 #smsg{font-weight:700;color:var(--deep)}
+#hantar:disabled{opacity:.65;cursor:default}
+#hmsg{font-size:14px;font-weight:700;color:var(--deep)}
 </style>
 <section class="save" aria-label="Simpan data">
   <h2>Simpan data</h2>
@@ -306,6 +308,26 @@ td.bad{color:#d1242f!important}
   <span id="msg" role="status"></span>
 </div>
 <p class="note bmponly">Bilangan hari yang diisi awal ialah contoh daripada borang 2026. Sila kemas kini mengikut takwim persekolahan 2027.</p>
+<form class="save" id="submission" name="peruntukan-prasekolah-2027" method="POST" action="/" data-netlify="true" netlify-honeypot="bot-field" aria-labelledby="hantar-title">
+  <input type="hidden" name="form-name" value="peruntukan-prasekolah-2027">
+  <label hidden>Jangan isi ruangan ini: <input name="bot-field" autocomplete="off"></label>
+  <div hidden>
+    <input type="text" name="nama_sekolah">
+    <input type="text" name="disediakan_oleh">
+    <input type="text" name="disahkan_oleh">
+    <input type="text" name="jumlah_murid">
+    <input type="text" name="jumlah_peruntukan">
+    <textarea name="bmp"></textarea>
+    <textarea name="bkkp"></textarea>
+    <textarea name="pcg"></textarea>
+  </div>
+  <h2 id="hantar-title">Hantar borang</h2>
+  <div class="row">
+    <button class="pri" id="hantar" type="submit" aria-describedby="hantar-hint" disabled>Hantar</button>
+    <span id="hmsg" role="status"></span>
+  </div>
+  <p id="hantar-hint">Maklumat semua halaman, termasuk semua kelas PCG, dihantar bersama.</p>
+</form>
 </main>
 
 <script>/* jsPDF 2.5.1 (MIT) */
@@ -1179,6 +1201,60 @@ $('fSave').addEventListener('click',async()=>{
 $('fLoad').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const j=JSON.parse(r.result);if(j.app!=='peruntukan-prasekolah-2027'||typeof j.data!=='object')throw 0;restoreAll(j.data,'file',Date.now())}catch(er){smsg.textContent='Fail ini bukan fail data borang Peruntukan Prasekolah 2027.'}};
   r.onerror=()=>{smsg.textContent='Fail tidak dapat dibaca.'};r.readAsText(f)});
+const submission=$('submission'),hantar=$('hantar'),hmsg=$('hmsg');
+if(/^https?:$/.test(location.protocol)){
+  submission.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(hantar.disabled)return;
+    hantar.disabled=true;
+    hmsg.textContent='Sedang menghantar…';
+    try{
+      const data=new FormData(submission);
+      const summary=id=>$(id).firstChild.textContent;
+      const line=([name,price,quantity,unit],amount)=>`${name||'Item'}: ${rm(pNum(price))} × ${pNum(quantity)}${unit?' '+unit:''} = ${rm(amount)}`;
+      const pcgRate=pNum($('pcg').value);
+      data.set('form-name',submission.name);
+      data.set('nama_sekolah',$('school').value.trim());
+      data.set('disediakan_oleh',$('prep').value.trim());
+      data.set('disahkan_oleh',$('appr').value.trim());
+      data.set('jumlah_murid',pup());
+      data.set('jumlah_peruntukan',summary('sTot'));
+      data.set('bmp',[
+        `Kadar seorang murid sehari: ${rm(RATE)}`,
+        ...M.map((month,index)=>`${month}: ${days(index)} hari = ${$('a'+index).textContent}`),
+        `Jumlah: ${$('tDays').textContent} hari = ${$('tAmt').textContent}`
+      ].join('\n'));
+      data.set('bkkp',[
+        `Kadar seorang murid setahun: ${rm(pNum($('bkkp').value))}`,
+        `Peruntukan: ${summary('sj3')} | Anggaran: ${$('kTot').textContent}`,
+        ...kItems.map((item,index)=>[
+          `${index+1}. ${item.p}: ${rm(kRow(item))}`,
+          ...item.L.map(entry=>line(entry,kLine(entry))),
+          item.n
+        ].filter(Boolean).join('\n'))
+      ].join('\n\n'));
+      data.set('pcg',[
+        `Kadar seorang murid setahun: ${rm(pcgRate)}`,
+        `Peruntukan semua kelas: ${summary('sj2')}`,
+        ...pcgC.map((group,index)=>[
+          `Kelas ${index+1}${group.kelas?' – '+group.kelas:''}: ${pNum(group.murid)} murid`,
+          `Peruntukan: ${rm(pcgRate*pNum(group.murid))} | Anggaran: ${rm(pSum(group.items))}`,
+          ...group.items.map(entry=>line(entry,pSum([entry])))
+        ].join('\n'))
+      ].join('\n\n'));
+      const response=await fetch(submission.action,{method:'POST',body:new URLSearchParams(data)});
+      if(!response.ok)throw new Error('Submission failed');
+      hmsg.textContent='Borang berjaya dihantar.';
+    }catch{
+      hmsg.textContent='Borang tidak dapat dihantar. Cuba lagi.';
+    }finally{
+      hantar.disabled=false;
+    }
+  });
+  hantar.disabled=false;
+}else{
+  hmsg.textContent='Buka borang di laman web untuk menghantar.';
+}
 // show cloud buttons when available; auto-load if this device has no data yet
 (async()=>{if(!window.claude)return;if(!await cloudReady()){$('sync').hidden=false;$('sync').textContent='Sistem simpanan tidak tersedia. Pastikan anda log masuk ke Claude, kemudian buka semula pautan ini.';return}$('cSave').hidden=false;$('cLoad').hidden=false;$('sync').hidden=false;$('sync').textContent='Menyemak data dalam sistem...';
   let d=null;try{d=await cloudInfo()}catch(e){$('sync').textContent='Data sistem tidak dapat dibaca sekarang. Semak internet dan buka semula.';return}
